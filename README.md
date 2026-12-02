@@ -6,7 +6,7 @@ Third-party dependencies of Coova Studio (酷丸工具箱), built here from sour
 versions and published as releases. The app repository only downloads what is published
 here; nothing depends on what a user has installed.
 
-Only ffmpeg so far. Any future dependency follows the same pattern.
+ffmpeg and Skia so far. Any future dependency follows the same pattern.
 
 ## ffmpeg
 
@@ -60,3 +60,60 @@ The app repository's `scripts/fetch-ffmpeg.sh` points at a release here and pins
 2. Build locally, or push a tag and let CI build.
 3. Update the release tag and hash in the app repository's `scripts/fetch-ffmpeg.sh`; every
    developer re-runs that script and gets the same binaries.
+
+## Skia
+
+Skia draws the app's window: Slint's Skia renderer, through the `skia-bindings` crate, which links
+an archive of Skia's static libraries with the Rust bindings generated for them. rust-skia
+publishes such an archive for every version of its crates and the crate downloads it by default;
+`skia/build.sh` builds the same archive here from pinned sources, for macOS on Apple silicon, so
+that nothing prebuilt by a third party goes into the app.
+
+- Pinned at the top of the script: the `skia-bindings` version of the app's `Cargo.lock`, the
+  commit of rust-skia it was published from (the archive is named by it), the commit of Skia that
+  commit pins, the features Slint's Skia renderer asks for, and the archive's name. Skia's own
+  third-party code (expat, libjpeg-turbo, libpng, zlib, wuffs) comes at the commits Skia's `DEPS`
+  file names.
+- `skia-bindings`' own build script does the work (gn, ninja, bindgen), through a crate of one line.
+  `skia/Cargo.lock` pins the crates that build script uses.
+- The script checks the archive's name and version, and that every object is built for macOS 12.0.
+
+### Building locally
+
+```sh
+brew install ninja   # and Rust (rustup.rs); gn comes from Skia's own bin/fetch-gn
+skia/build.sh
+```
+
+Output lands in `dist/skia/`:
+
+- `skia-<skia-bindings version>-macos-arm64.tar.gz` with the archive `skia-bindings` asks for
+  (`skia-binaries-<key>.tar.gz`), the licence of Skia and of everything linked into it, and
+  `BUILD-INFO.txt`
+- `SHA256SUMS`
+- `BUILD-INFO.txt`: the commit of every source
+
+Intermediate files live in `work/skia/`.
+
+### Releases from CI
+
+`.github/workflows/skia.yml` runs the same script on `macos-latest`. Pushing a tag such as
+`skia-0.157.0-1` (the `skia-bindings` version, then a count of rebuilds) builds and publishes a
+release; a manual run only builds.
+
+The app repository's `scripts/fetch-skia.sh` points at a release here and pins its SHA-256. The
+bindings a runner generates differ from another machine's in the names of a few of libc++'s
+internal types, so the published package is the one to pin, not a local build.
+
+### Upgrading Skia
+
+A Slint upgrade that brings a new `skia-safe` needs a new build here first.
+
+1. Change the pinned block at the top of `skia/build.sh`: the version, rust-skia's commit
+   (`.cargo_vcs_info.json` in the published crate), Skia's commit and tag, and the archive's name.
+2. Bring `skia/Cargo.lock` up to date for it (in `work/skia/crate`, after a build without
+   `--locked`), and look at bindgen there: cargo may lock a pair of bindgen and prettyplease that
+   does not compile together (`cargo update -p prettyplease` puts it right).
+3. Build locally, or push a tag and let CI build.
+4. Update the release tag and hash in the app repository's `scripts/fetch-skia.sh`, and the
+   `skia-bindings` version in its `Cargo.toml`.

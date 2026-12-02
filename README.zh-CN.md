@@ -5,7 +5,7 @@
 酷丸工具箱（Coova Studio）用到的第三方依赖，全部在这里从源码构建、锁定版本、发布成品。
 App 仓库只下载这里发布的二进制，不依赖用户机器上的任何东西。
 
-目前只有 ffmpeg，以后其他依赖也照此办理。
+目前有 ffmpeg 和 Skia，以后其他依赖也照此办理。
 
 ## ffmpeg
 
@@ -52,3 +52,53 @@ App 仓库的 `scripts/fetch-ffmpeg.sh` 指向这里的 Release 地址并锁定 
 1. 改 `ffmpeg/build.sh` 顶部的版本号和哈希。
 2. 本地跑通，或者直接打 tag 让 CI 构建。
 3. 在 app 仓库更新 `scripts/fetch-ffmpeg.sh` 里的地址和哈希，所有人重新跑一次脚本即可。
+
+## Skia
+
+App 的窗口由 Skia 来画：Slint 的 Skia 渲染器通过 `skia-bindings` 这个 crate 链接一个归档包，
+里面是 Skia 的静态库和为它生成的 Rust 绑定。rust-skia 给每个版本都发布这样的归档包，crate 默认会去下载；
+`skia/build.sh` 在这里从锁定的源码构建同样的归档包（macOS，Apple Silicon），
+这样 app 里没有任何第三方预编译的东西。
+
+- 写死在脚本顶部的：app 的 `Cargo.lock` 里的 `skia-bindings` 版本、发布该版本的 rust-skia 提交
+  （归档包按它命名）、该提交锁定的 Skia 提交、Slint 的 Skia 渲染器要的特性、归档包的名字。
+  Skia 自带的第三方代码（expat、libjpeg-turbo、libpng、zlib、wuffs）取 Skia 的 `DEPS` 文件指定的提交。
+- 活是 `skia-bindings` 自己的构建脚本干的（gn、ninja、bindgen），通过一个只有一行依赖的 crate。
+  `skia/Cargo.lock` 锁定那个构建脚本用到的 crate。
+- 脚本会检查归档包的名字和版本，以及每个目标文件都是为 macOS 12.0 构建的。
+
+### 本地构建
+
+```sh
+brew install ninja   # 还需要 Rust（rustup.rs）；gn 由 Skia 自己的 bin/fetch-gn 取来
+skia/build.sh
+```
+
+产物在 `dist/skia/`：
+
+- `skia-<skia-bindings 版本>-macos-arm64.tar.gz`：里面是 `skia-bindings` 要的归档包
+  （`skia-binaries-<key>.tar.gz`）、Skia 和链接进去的每个库的许可证，以及 `BUILD-INFO.txt`
+- `SHA256SUMS`
+- `BUILD-INFO.txt`：每份源码的提交
+
+中间文件在 `work/skia/`。
+
+### CI 发布
+
+`.github/workflows/skia.yml` 在 `macos-latest` 上跑同一个脚本。打 `skia-*` 的 tag
+（比如 `skia-0.157.0-1`：`skia-bindings` 的版本，后面是重编的次数）会构建并发到 Release；手动触发只构建不发布。
+
+App 仓库的 `scripts/fetch-skia.sh` 指向这里的 Release 并锁定 SHA-256。CI 机器生成的绑定和别的机器相比，
+有几个 libc++ 内部类型的名字不同，所以要锁定的是发布出来的包，不是本地构建的。
+
+### 升级 Skia
+
+Slint 升级如果带来新的 `skia-safe`，要先在这里出一个新的构建。
+
+1. 改 `skia/build.sh` 顶部的锁定块：版本、rust-skia 的提交（已发布 crate 里的 `.cargo_vcs_info.json`）、
+   Skia 的提交和 tag、归档包的名字。
+2. 把 `skia/Cargo.lock` 更新到对应的版本（在 `work/skia/crate` 里，去掉 `--locked` 构建一次之后拿过来），
+   并看一眼其中的 bindgen：cargo 可能锁到一对编不到一起的 bindgen 和 prettyplease
+   （`cargo update -p prettyplease` 可以纠正）。
+3. 本地跑通，或者直接打 tag 让 CI 构建。
+4. 在 app 仓库更新 `scripts/fetch-skia.sh` 里的 tag 和哈希，以及 `Cargo.toml` 里 `skia-bindings` 的版本。

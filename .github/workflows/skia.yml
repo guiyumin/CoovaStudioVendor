@@ -1,0 +1,53 @@
+name: skia
+
+# Builds Skia (as pinned in skia/build.sh: its static libraries with the Rust bindings the
+# skia-bindings crate links, which Slint's Skia renderer draws the app's window through) on a clean
+# Apple-silicon runner. Pushing a tag such as skia-0.157.0-1 also publishes it as a release of this
+# repository, which the app repository's scripts/fetch-skia.sh pins by tag and SHA-256. A manual
+# run only builds.
+# Every Action is pinned to a commit (its full SHA, the version beside it), never to a movable
+# tag or branch: what this builds ships inside the app.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["skia-*"] # skia-<skia-bindings version>-<n>; -<n> counts rebuilds of the same version
+
+jobs:
+  macos-arm64:
+    runs-on: macos-latest # Apple silicon
+    permissions:
+      contents: write # gh release create needs it; the default token is read-only
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # skia-bindings' own build script builds Skia and generates the bindings: cargo runs it.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-10-16
+        with:
+          toolchain: stable
+
+      - name: Install build tools
+        run: brew install ninja # python3 comes with the runner; gn comes from Skia's own bin/fetch-gn
+
+      - name: Build
+        run: skia/build.sh
+
+      # A manual run's package, to look at for three days; a tag's is in the release below, and
+      # artifacts count against the account's 0.5 GB of Actions storage (ffmpeg.yml).
+      - name: Upload build output
+        if: "!startsWith(github.ref, 'refs/tags/skia-')"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skia-macos-arm64
+          path: dist/skia
+          retention-days: 3
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/skia-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file dist/skia/BUILD-INFO.txt \
+            dist/skia/*.tar.gz dist/skia/SHA256SUMS
