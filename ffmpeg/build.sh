@@ -9,9 +9,9 @@
 set -euo pipefail
 
 # ---- pinned versions ------------------------------------------------------------------
-FFMPEG_VERSION="9.0.2"
+FFMPEG_VERSION="9.0.3"
 FFMPEG_URL="https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
-FFMPEG_SHA256="8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e" # signed by the FFmpeg release key FCF986EA15E6E293A5644F10B4322F04D67658D8
+FFMPEG_SHA256="ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da" # signed by the FFmpeg release key FCF986EA15E6E293A5644F10B4322F04D67658D8
 
 X264_GIT="https://code.videolan.org/videolan/x264.git"
 X264_COMMIT="b35605ace3ddf7c1a5d67a2eb553f034aef41d55" # head of the "stable" branch, 2026-09-07
@@ -84,6 +84,9 @@ FFMPEG_COMMON=(
   --enable-libvpx --enable-libdav1d --enable-libopus --enable-libvorbis
   --enable-videotoolbox --enable-audiotoolbox
   --disable-sdl2 --disable-ffplay --disable-doc --disable-debug
+  # The app reads and writes files on the disk and pipes of its own, nothing else: without the
+  # network protocols (http, tcp, rtmp …) no file it is given can make either program reach out.
+  --disable-network
 )
 # ffmpeg: all of it, the encoders and the libraries that only encode included.
 FFMPEG_CONFIGURE=(
@@ -350,6 +353,18 @@ $probe_encoders"
   diff <(decoder_list "$OUT/bin/ffmpeg") <(decoder_list "$OUT/bin/ffprobe") >&2 \
     || die "ffprobe does not decode exactly what ffmpeg decodes (above: < ffmpeg, > ffprobe)"
   printf '  ffprobe: no encoders, the same %s decoders as ffmpeg\n' "$(decoder_list "$OUT/bin/ffprobe" | wc -l | tr -d ' ')"
+  # Files and pipes, and no way onto a network, in either program.
+  local protocols p
+  for bin in ffmpeg ffprobe; do
+    protocols=$("$OUT/bin/$bin" -hide_banner -protocols 2>/dev/null)
+    for p in file pipe; do
+      grep -qw -- "$p" <<<"$protocols" || die "$bin lacks the protocol $p"
+    done
+    for p in http https tcp udp tls rtmp rtp ftp; do
+      ! grep -qw -- "$p" <<<"$protocols" || die "$bin has the network protocol $p"
+    done
+  done
+  echo "  files and pipes only: no network protocols"
   # Smoke test: one second of test video + tone through x264/aac, probe it, then x265 (8, 10 and
   # 12 bits), vp9, av1, mp3 and opus.
   tmp=$(mktemp -d)

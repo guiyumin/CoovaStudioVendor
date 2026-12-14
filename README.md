@@ -23,6 +23,9 @@ from upstream sources.
   step makes sure both decode exactly the same codecs.
 - Runs on macOS 12 and newer.
 - GPL build (x264 and x265 included), with no nonfree components (no fdk-aac).
+- No network protocols (`--disable-network`, since `ffmpeg-9.0.3`): the app reads and writes files
+  and pipes of its own, so no file it is given can make either program reach out. The check step
+  makes sure of it.
 
 The first version includes x264, x265 (8-bit), libvpx, dav1d, opus, libogg + libvorbis and lame;
 SVT-AV1 (AV1 encoding) joined in `ffmpeg-9.0.1-2`, and since `ffmpeg-9.0.1-3` x265 encodes 8, 10

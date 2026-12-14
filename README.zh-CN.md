@@ -18,6 +18,8 @@ App 仓库只下载这里发布的二进制，不依赖用户机器上的任何�
   自检会确认两者能解的编码完全一致。
 - 最低系统版本 macOS 12。
 - GPL 构建（含 x264、x265），不含任何 nonfree 组件（没有 fdk-aac）。
+- 不带网络协议（`--disable-network`，`ffmpeg-9.0.3` 起）：app 只读写本地文件和自己的管道，
+  所以任何拿到的文件都没法让这两个程序去连网络。自检会确认这一点。
 
 第一版包含：x264、x265（8-bit）、libvpx、dav1d、opus、libogg + libvorbis、lame；
 `ffmpeg-9.0.1-2` 起加入 SVT-AV1（AV1 编码）；`ffmpeg-9.0.1-3` 起 x265 能编 8、10、12 bit
