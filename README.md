@@ -6,7 +6,7 @@ Third-party dependencies of Coova Studio (酷丸工具箱), built here from sour
 versions and published as releases. The app repository only downloads what is published
 here; nothing depends on what a user has installed.
 
-ffmpeg and Skia so far. Any future dependency follows the same pattern.
+ffmpeg, Skia and whisper.cpp so far. Any future dependency follows the same pattern.
 
 ## ffmpeg
 
@@ -120,3 +120,63 @@ A Slint upgrade that brings a new `skia-safe` needs a new build here first.
 3. Build locally, or push a tag and let CI build.
 4. Update the release tag and hash in the app repository's `scripts/fetch-skia.sh`, and the
    `skia-bindings` version in its `Cargo.toml`.
+
+## whisper.cpp
+
+whisper.cpp hears speech for the app's subtitles: the app's speech recognition plugin
+`coova-whisper` (`plugins/whisper` in the app repository) links it. `whisper/build.sh` builds it
+here from pinned sources as static libraries for macOS on Apple silicon, with Metal for the GPU and
+Accelerate for the CPU, and puts beside them the speech finder whisper.cpp reads (Silero VAD in
+ggml form), which the plugin compiles into itself. The model that hears is not part of it: the app
+downloads that at first use.
+
+- Pinned at the top of the script: whisper.cpp's commit (its tag `v1.9.6`; ggml comes in the same
+  tree), the speech finder's file at a revision of `ggml-org/whisper-vad` on Hugging Face, and
+  Silero VAD's licence from its own repository at the tag `v6.2`, both with their SHA-256. Nothing
+  else is downloaded: the examples, tests and server, curl, SDL, Core ML, OpenVINO, OpenMP,
+  KleidiAI (which would be downloaded) and the RPC backend are all off.
+- The Metal shaders are in the library as source, which macOS compiles when the plugin first uses
+  them: no Metal compiler is needed to build.
+- Code for every Apple-silicon Mac (`GGML_NATIVE=OFF`), not only for the CPU of the one that builds.
+- ggml's BLAS backend is off: it calls Accelerate's `cblas_sgemm` through the interface of macOS
+  13.3, which macOS 12.0 to 13.2 does not have. The CPU backend still uses Accelerate (vDSP).
+- The script checks that every object is built for macOS 12.0 and names what is linked weakly
+  because it is newer (Metal's residency sets, which whisper.cpp only uses from macOS 15 on), that
+  nothing calls OpenMP or that BLAS interface, that the shaders are there, and links and runs a
+  program against the libraries that loads the speech finder from memory and runs it over a
+  second of silence.
+
+### Building locally
+
+```sh
+brew install cmake ninja   # build tools only
+whisper/build.sh
+```
+
+Output lands in `dist/whisper/`:
+
+- `whisper-<version>-macos-arm64.tar.gz` with `lib/` (the five static libraries), `include/`
+  (`whisper.h` and ggml's headers), the speech finder `ggml-silero-v6.2.0.bin`, the licences of
+  whisper.cpp and of Silero VAD, and `BUILD-INFO.txt`
+- `SHA256SUMS`
+- `BUILD-INFO.txt`: the commit or address of every source, cmake's options, and what a program
+  links the libraries with
+
+Intermediate files live in `work/whisper/`. The whole build takes a quarter of a minute or so.
+
+### Releases from CI
+
+`.github/workflows/whisper.yml` runs the same script on `macos-latest`. Pushing a tag such as
+`whisper-1.9.6-1` (whisper.cpp's version, then a count of rebuilds) builds and publishes a
+release; a manual run only builds.
+
+The app repository's `scripts/fetch-whisper.sh` points at a release here and pins its SHA-256.
+
+### Upgrading whisper.cpp
+
+1. Change the pinned block at the top of `whisper/build.sh`: the version and the commit of its tag
+   (and for another speech finder, its file, revision and SHA-256). If whisper.cpp installs other
+   libraries than before, `LIBRARIES` says which go into the package.
+2. Build locally, or push a tag and let CI build.
+3. Update the release tag and hash in the app repository's `scripts/fetch-whisper.sh`. The
+   plugin's `build.rs` names the libraries it links, and the speech finder's file.

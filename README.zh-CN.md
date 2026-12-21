@@ -5,7 +5,7 @@
 酷丸工具箱（Coova Studio）用到的第三方依赖，全部在这里从源码构建、锁定版本、发布成品。
 App 仓库只下载这里发布的二进制，不依赖用户机器上的任何东西。
 
-目前有 ffmpeg 和 Skia，以后其他依赖也照此办理。
+目前有 ffmpeg、Skia 和 whisper.cpp，以后其他依赖也照此办理。
 
 ## ffmpeg
 
@@ -104,3 +104,52 @@ Slint 升级如果带来新的 `skia-safe`，要先在这里出一个新的构�
    （`cargo update -p prettyplease` 可以纠正）。
 3. 本地跑通，或者直接打 tag 让 CI 构建。
 4. 在 app 仓库更新 `scripts/fetch-skia.sh` 里的 tag 和哈希，以及 `Cargo.toml` 里 `skia-bindings` 的版本。
+
+## whisper.cpp
+
+App 做字幕时由 whisper.cpp 来听语音：app 的语音识别插件 `coova-whisper`（app 仓库里的 `plugins/whisper`）链接它。
+`whisper/build.sh` 在这里从锁定的源码把它构建成静态库（macOS，Apple Silicon），GPU 用 Metal，CPU 用 Accelerate，
+并在旁边放上 whisper.cpp 读的语音检测文件（ggml 格式的 Silero VAD），插件把它编译进自己里面。
+负责听写的模型不在其中：app 在第一次用到时自己下载。
+
+- 写死在脚本顶部的：whisper.cpp 的提交（它的 tag `v1.9.6`；ggml 在同一棵源码树里）、
+  Hugging Face 上 `ggml-org/whisper-vad` 某个修订版里的语音检测文件、Silero VAD 自己仓库 tag `v6.2` 下的许可证，
+  后两者都带 SHA-256。除此之外什么都不下载：示例、测试和服务器、curl、SDL、Core ML、OpenVINO、OpenMP、
+  KleidiAI（它会去下载）和 RPC 后端都关掉。
+- Metal 的着色器以源码形式放在库里，插件第一次用到时由 macOS 编译：构建时不需要 Metal 编译器。
+- 代码面向所有 Apple Silicon 的 Mac（`GGML_NATIVE=OFF`），不只是构建那台机器的 CPU。
+- ggml 的 BLAS 后端关掉：它通过 macOS 13.3 的接口调用 Accelerate 的 `cblas_sgemm`，
+  macOS 12.0 到 13.2 没有这个接口。CPU 后端照样用 Accelerate（vDSP）。
+- 脚本会检查每个目标文件都是为 macOS 12.0 构建的，并列出因为更新而弱链接的符号
+  （Metal 的 residency set，whisper.cpp 只在 macOS 15 及以后才用），检查没有任何地方调用 OpenMP 或那个 BLAS 接口、
+  着色器都在，还会链接并运行一个小程序：从内存加载语音检测文件，在一秒静音上跑一遍。
+
+### 本地构建
+
+```sh
+brew install cmake ninja   # 只是构建工具
+whisper/build.sh
+```
+
+产物在 `dist/whisper/`：
+
+- `whisper-<版本>-macos-arm64.tar.gz`：里面是 `lib/`（五个静态库）、`include/`（`whisper.h` 和 ggml 的头文件）、
+  语音检测文件 `ggml-silero-v6.2.0.bin`、whisper.cpp 和 Silero VAD 的许可证，以及 `BUILD-INFO.txt`
+- `SHA256SUMS`
+- `BUILD-INFO.txt`：每份源码的提交或地址、cmake 的选项，以及程序链接这些库要加的参数
+
+中间文件在 `work/whisper/`。整个构建大约十几秒。
+
+### CI 发布
+
+`.github/workflows/whisper.yml` 在 `macos-latest` 上跑同一个脚本。打 `whisper-*` 的 tag
+（比如 `whisper-1.9.6-1`：whisper.cpp 的版本，后面是重编的次数）会构建并发到 Release；手动触发只构建不发布。
+
+App 仓库的 `scripts/fetch-whisper.sh` 指向这里的 Release 并锁定 SHA-256。
+
+### 升级 whisper.cpp
+
+1. 改 `whisper/build.sh` 顶部的锁定块：版本和它的 tag 所在的提交（换语音检测文件的话，还有文件名、修订版和 SHA-256）。
+   如果 whisper.cpp 安装出来的库和以前不同，`LIBRARIES` 决定哪些进包。
+2. 本地跑通，或者直接打 tag 让 CI 构建。
+3. 在 app 仓库更新 `scripts/fetch-whisper.sh` 里的 tag 和哈希。插件的 `build.rs` 写着它链接哪些库，以及语音检测文件的名字。

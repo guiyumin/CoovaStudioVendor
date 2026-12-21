@@ -1,0 +1,50 @@
+name: whisper
+
+# Builds whisper.cpp (as pinned in whisper/build.sh: its static libraries and headers, with Metal
+# and Accelerate, and the speech finder it reads), which the app's speech recognition plugin
+# coova-whisper links, on a clean Apple-silicon runner. Pushing a tag such as whisper-1.9.6-1 also
+# publishes it as a release of this repository, which the app repository's scripts/fetch-whisper.sh
+# pins by tag and SHA-256. A manual run only builds.
+# Every Action is pinned to a commit (its full SHA, the version beside it), never to a movable
+# tag or branch: what this builds ships inside the app.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["whisper-*"] # whisper-<whisper.cpp version>-<n>; -<n> counts rebuilds of the same version
+
+jobs:
+  macos-arm64:
+    runs-on: macos-latest # Apple silicon
+    permissions:
+      contents: write # gh release create needs it; the default token is read-only
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install build tools
+        run: | # git, curl and clang come with the runner's Xcode; cmake usually too
+          brew install ninja
+          command -v cmake >/dev/null || brew install cmake
+
+      - name: Build
+        run: whisper/build.sh
+
+      # A manual run's package, to look at for three days; a tag's is in the release below, and
+      # artifacts count against the account's 0.5 GB of Actions storage (ffmpeg.yml).
+      - name: Upload build output
+        if: "!startsWith(github.ref, 'refs/tags/whisper-')"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: whisper-macos-arm64
+          path: dist/whisper
+          retention-days: 3
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/whisper-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file dist/whisper/BUILD-INFO.txt \
+            dist/whisper/*.tar.gz dist/whisper/SHA256SUMS
