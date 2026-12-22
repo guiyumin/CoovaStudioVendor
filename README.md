@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md)
 
-Third-party dependencies of Coova Studio (酷丸工具箱), built here from source with pinned
+Third-party dependencies of Coova Studio (酷丸工作室), built here from source with pinned
 versions and published as releases. The app repository only downloads what is published
 here; nothing depends on what a user has installed.
 
