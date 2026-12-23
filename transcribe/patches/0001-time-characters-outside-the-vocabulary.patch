@@ -1,0 +1,27 @@
+Chinese and Japanese characters outside the vocabulary get a time too.
+
+Such a character is one token per byte of its UTF-8. For the languages written without spaces
+every token is made a word of its own before the forced alignment, so its bytes come apart; none
+of them alone is a character, normalizing leaves nothing of it, and a word without labels is
+dropped: 116 characters of an ordinary Chinese text (苹, 软, 户, 锁 …) had no time at all. The
+model knows all 256 bytes (each has a label in its CTC vocabulary), so one character's bytes only
+have to stay together. Ours, not sent to the project; to be looked at again with every upgrade.
+
+diff --git a/src/arch/cohere_v2/text.cpp b/src/arch/cohere_v2/text.cpp
+index 9aa13ea..1b3d6d5 100644
+--- a/src/arch/cohere_v2/text.cpp
++++ b/src/arch/cohere_v2/text.cpp
+@@ -1101,7 +1101,12 @@ void TextProcessor::map_to_ctc_labels(const std::string &    text,
+     // _group_word_pieces
+     std::vector<std::vector<int32_t>> groups;
+     for (int32_t id : ids) {
+-        if (!no_space && !groups.empty() && tokens_[id].compare(0, 3, kWordStartUtf8) != 0) {
++        // A character outside the vocabulary is one token per UTF-8 byte. Where every piece is a
++        // word of its own, those bytes are one word together: alone, none of them is a character,
++        // so none would get a label, nor the character a time.
++        uint8_t    byte = 0;
++        const bool rest = no_space && byte_token_value(tokens_[id], byte) && (byte & 0xC0) == 0x80;
++        if (!groups.empty() && (rest || (!no_space && tokens_[id].compare(0, 3, kWordStartUtf8) != 0))) {
+             groups.back().push_back(id);
+         } else {
+             groups.push_back({ id });
